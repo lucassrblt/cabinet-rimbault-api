@@ -34,6 +34,7 @@
     "@biomejs/biome": "^2.4.15",
     "husky": "^9.1.7",
     "prisma": "^5.22.0",
+    "railway": "^3.20.3",
     "vitest": "^4.0.17"
   }
 }
