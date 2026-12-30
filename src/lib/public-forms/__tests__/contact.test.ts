@@ -143,6 +143,19 @@ describe("POST /api/public/contact", () => {
     expect(sent).toHaveLength(0)
   })
 
+  it("accepte une demande sans accord, sans l'enregistrer comme donné", async () => {
+    const { db, create } = fakeDb()
+    const { transport, sent } = fakeTransport()
+    const result = await handleContact(payload({ consent: undefined }), {
+      db,
+      transport,
+      config: CONFIG,
+    })
+    expect(result.status).toBe(201)
+    expect(create.mock.calls[0][0].data.rgpd).toBe(false)
+    expect(agentMessage(sent, REQUESTER).text).not.toContain("Consentement RGPD")
+  })
+
   it("400 avec `fields` si le corps est invalide", async () => {
     const { db } = fakeDb()
     const { transport } = fakeTransport()
@@ -153,6 +166,82 @@ describe("POST /api/public/contact", () => {
     })
     expect(result.status).toBe(400)
     expect(result.body).toHaveProperty("fields.subject")
+  })
+
+  it("accepte un nom unique et un téléphone, sans e-mail ni message", async () => {
+    const { db, create } = fakeDb()
+    const { transport, sent } = fakeTransport()
+    const result = await handleContact(
+      {
+        subject: "MISE_EN_LOCATION",
+        propertyAddress: "3 rue Fictive, Asnières",
+        contact: { name: "Paul Martin", phone: "06 98 76 54 32", message: "" },
+        consent: { rgpd: true },
+      },
+      { db, transport, config: CONFIG },
+    )
+    expect(result.status).toBe(201)
+    expect(create.mock.calls[0][0].data).toMatchObject({
+      subject: "MISE_EN_LOCATION",
+      propertyAddress: "3 rue Fictive, Asnières",
+      firstName: null,
+      lastName: "Paul Martin",
+      email: null,
+      phone: "06 98 76 54 32",
+      message: null,
+    })
+    // L'agent seul est prévenu : aucun accusé possible.
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).not.toHaveProperty("replyTo")
+    expect(sent[0].subject).toBe("Demande de mise en location, Paul Martin")
+    expect(plain(sent[0].text)).toContain("Adresse du bien : 3 rue Fictive, Asnières")
+    expect(sent[0].text).toContain("Pas d’e-mail : rappelez Paul Martin au 06 98 76 54 32.")
+    expect(sent[0].text).not.toContain("répondez simplement")
+    expectCleanEmail(sent[0])
+  })
+
+  it("accepte une recherche avec e-mail seul", async () => {
+    const { db } = fakeDb()
+    const { transport, sent } = fakeTransport()
+    const result = await handleContact(
+      {
+        subject: "RECHERCHE",
+        contact: { name: "Paul Martin", email: REQUESTER },
+        consent: { rgpd: true },
+      },
+      { db, transport, config: CONFIG },
+    )
+    expect(result.status).toBe(201)
+    expect(sent).toHaveLength(2)
+    expect(requesterMessage(sent, REQUESTER).text).toContain("Une recherche de bien")
+    for (const message of sent) expectCleanEmail(message)
+  })
+
+  it.each([
+    ["ni e-mail ni téléphone", { name: "Paul" }, "contact.email"],
+    ["e-mail mal écrit", { name: "Paul", email: "paul@" }, "contact.email"],
+    ["téléphone trop court", { name: "Paul", phone: "12" }, "contact.phone"],
+    ["aucun nom", { email: REQUESTER }, "contact.lastName"],
+  ])("400 : %s", async (_label, contact, field) => {
+    const { db, create } = fakeDb()
+    const { transport } = fakeTransport()
+    const result = await handleContact(payload({ contact }), { db, transport, config: CONFIG })
+    expect(result.status).toBe(400)
+    expect(Object.keys(result.body.fields as object)).toEqual([field])
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it("ignore un robot qui remplit le champ piège", async () => {
+    const { db, create } = fakeDb()
+    const { transport, sent } = fakeTransport()
+    const result = await handleContact(payload({ website: "http://spam.test" }), {
+      db,
+      transport,
+      config: CONFIG,
+    })
+    expect(result.status).toBe(201)
+    expect(create).not.toHaveBeenCalled()
+    expect(sent).toHaveLength(0)
   })
 
   it("500 sans e-mail si la création en base échoue", async () => {

@@ -7,6 +7,7 @@
  * n'affiche pas `intent`, l'e-mail est le seul endroit où l'agent le lit.
  */
 
+import { replyInstruction } from "@/lib/public-forms/person"
 import { adminBaseUrl } from "./agency"
 import {
   conditionLabel,
@@ -43,7 +44,7 @@ export interface EvaluationForEmail {
   createdAt: Date
   intent?: string | null
   propertyType: string
-  postalCode: string
+  postalCode?: string | null
   address?: string | null
   surface?: string | null
   rooms?: string | null
@@ -59,9 +60,9 @@ export interface EvaluationForEmail {
   hasGarden?: boolean
   hasGarage?: boolean
   hasPool?: boolean
-  firstName: string
+  firstName?: string | null
   lastName: string
-  email: string
+  email?: string | null
   phone?: string | null
   message?: string | null
   rgpd?: boolean | null
@@ -166,7 +167,8 @@ export function evaluationAgentNotificationEmail(
   const followRows: Row[] = [
     {
       label: "Consentement RGPD",
-      value: e.rgpd === true ? `Oui, donné ${receivedAt}` : "Non",
+      // Sans case à cocher, la ligne est masquée : ce n'est pas un refus.
+      value: e.rgpd === true ? `Oui, donné ${receivedAt}` : null,
     },
     { label: "Page d’entrée", value: text(e.referer) },
     {
@@ -176,9 +178,7 @@ export function evaluationAgentNotificationEmail(
     },
   ]
 
-  const replyLine = name
-    ? `Pour écrire à ${name}, répondez simplement à cet e-mail.`
-    : "Pour écrire au demandeur, répondez simplement à cet e-mail."
+  const replyLine = replyInstruction(name, email, phone, "la personne")
 
   const intro = [
     heading1(title),

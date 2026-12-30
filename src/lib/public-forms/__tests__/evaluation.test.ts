@@ -364,7 +364,6 @@ describe("POST /api/public/evaluation", () => {
 
   it.each([
     ["false", false],
-    ["absent", undefined],
     ["chaîne « true »", "true"],
   ])("refuse rgpd %s : 422 RGPD_REQUIRED, rien créé ni envoyé", async (_label, rgpd) => {
     const { db, create } = fakeDb()
@@ -376,16 +375,74 @@ describe("POST /api/public/evaluation", () => {
     expect(sent).toHaveLength(0)
   })
 
+  it("accepte une demande sans accord, sans l'enregistrer comme donné", async () => {
+    const { db, create } = fakeDb()
+    const { transport, sent } = fakeTransport()
+    const result = await handleEvaluation(fullPayload({ rgpd: undefined }), {
+      db,
+      transport,
+      config: CONFIG,
+    })
+    expect(result.status).toBe(201)
+    expect(create.mock.calls[0][0].data.rgpd).toBeNull()
+    expect(agentMessage(sent, REQUESTER).text).not.toContain("Consentement RGPD")
+  })
+
   it("400 si un champ requis manque ou est invalide", async () => {
     const { db, create } = fakeDb()
     const { transport } = fakeTransport()
     const deps = { db, transport, config: CONFIG }
-    expect((await handleEvaluation(fullPayload({ email: "" }), deps)).status).toBe(400)
+    expect((await handleEvaluation(minimalPayload({ email: "" }), deps)).status).toBe(400)
     expect((await handleEvaluation(fullPayload({ postalCode: "926" }), deps)).status).toBe(400)
     expect((await handleEvaluation(fullPayload({ email: "pas-un-mail" }), deps)).status).toBe(400)
     expect((await handleEvaluation(fullPayload({ condition: "SUPERBE" }), deps)).status).toBe(400)
     expect((await handleEvaluation([], deps)).status).toBe(400)
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it("accepte le nouveau format : nom unique, téléphone, code postal lu dans l'adresse", async () => {
+    const { db, create } = fakeDb()
+    const { transport, sent } = fakeTransport()
+    const result = await handleEvaluation(
+      {
+        propertyType: "commerce",
+        address: "10000 rue Fictive, 92600 Asnières",
+        name: "Marie Durand",
+        phone: "06 12 34 56 78",
+        rgpd: true,
+      },
+      { db, transport, config: CONFIG },
+    )
+    expect(result.status).toBe(201)
+    expect(create.mock.calls[0][0].data).toMatchObject({
+      postalCode: "92600",
+      firstName: null,
+      lastName: "Marie Durand",
+      email: null,
+      phone: "06 12 34 56 78",
+    })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).not.toHaveProperty("replyTo")
+    expect(sent[0].text).toContain("rappelez Marie Durand au 06 12 34 56 78")
+    expectCleanEmail(sent[0])
+  })
+
+  it("accepte une adresse sans code postal", async () => {
+    const { db, create } = fakeDb()
+    const { transport, sent } = fakeTransport()
+    const result = await handleEvaluation(
+      {
+        propertyType: "maison",
+        address: "rue Fictive",
+        name: "Marie",
+        email: REQUESTER,
+        rgpd: true,
+      },
+      { db, transport, config: CONFIG },
+    )
+    expect(result.status).toBe(201)
+    expect(create.mock.calls[0][0].data.postalCode).toBeNull()
+    for (const message of sent) expectCleanEmail(message)
   })
 
   it("500 sans e-mail si la création en base échoue", async () => {

@@ -362,6 +362,12 @@ enum HonorairesCharge {
   PARTAGE
 }
 
+// Location : charges en provision (régularisées chaque année) ou au forfait
+enum ChargesType {
+  PROVISION
+  FORFAIT
+}
+
 // Sujet d'un lead entrant (source : contrat API §3.1)
 enum LeadSubject {
   BIEN_SALE
@@ -369,6 +375,8 @@ enum LeadSubject {
   ESTIMATION
   APPOINTMENT
   OTHER
+  MISE_EN_LOCATION // Un propriétaire veut louer son bien
+  RECHERCHE        // Un visiteur décrit le bien qu'il cherche (achat ou location)
 }
 
 // Profil du lead
@@ -430,6 +438,18 @@ model Property {
   contactCount  Int     @default(0)
   favoriteCount Int     @default(0)
 
+  // Textes et réglages du site vitrine. Tous facultatifs : vides, le site
+  // calcule un texte ou masque la ligne.
+  siteName         String?            // Nom du bien (vide : « 4 pièces de 89 m² »)
+  sitePresentation String?  @db.Text  // Vide : texte court, sinon description
+  locationHint     String?            // Repère : « Près du métro Gabriel Péri » (vide : quartier)
+  surroundings     String?  @db.Text  // Autour du bien (vide : masqué)
+  highlights       String[] @default([]) // Points forts, 3 au plus (vide : étage et chambres)
+  optionLabel      String?            // Option vendue en plus : « Parking »
+  optionPrice      Float?
+  recentWorks      String?            // Travaux du bien lui-même (ceux de l'immeuble : copro.coprRecentWorks)
+  homeOrder        Int?               // Place à l'accueil : 1, 2 ou 3
+
   // Notes internes
   internalNotes String? @db.Text
 
@@ -485,6 +505,9 @@ model PropertyFinance {
   depot           Float?
   loyerReference  Float?
   complementLoyer Float?
+  chargesType     ChargesType?
+  tenantFees      Float?  // Honoraires du locataire : visite, dossier et bail (vide : barème du site)
+  inventoryFees   Float?  // Honoraires du locataire : état des lieux, en plus de `tenantFees` (vide : barème du site)
 
   // Viager
   bouquet Float?
@@ -497,7 +520,8 @@ model PropertyFinance {
   // Investissement
   isInvestment    Boolean @default(false)
   currentRent     Float?
-  occupancyStatus String?
+  occupancyStatus String?   // « LIBRE » ou « OCCUPE »
+  leaseEndDate    DateTime? // Bien vendu occupé : fin du bail en cours
   rentalYield     Float?
 }
 
@@ -549,6 +573,7 @@ model PropertyCharacteristics {
 
   // Pièces
   rooms           Int
+  roomsLabel      String? // Nombre de pièces affiché : « 2/3 pièces » (vide : calculé avec `rooms`)
   bedrooms        Int
   bathrooms       Int
   showerRooms     Int?
@@ -631,11 +656,13 @@ model PropertyAmenities {
   // Cave et rangements
   hasCellar        Boolean @default(false)
   cellarCount      Int?
+  cellarLocation   String? // « En sous-sol »
   hasAttic         Boolean @default(false)
   atticAmenageable Boolean @default(false)
   hasStorage       Boolean @default(false)
   hasDressing      Boolean @default(false)
   hasLaundryRoom   Boolean @default(false)
+  hasBikeStorage   Boolean @default(false)
 
   // Piscine
   hasPool     Boolean @default(false)
@@ -894,7 +921,7 @@ model Evaluation {
 
   // Étape 1: Type de bien et localisation
   propertyType String          // Type de bien (appartement, maison, villa, etc.)
-  postalCode   String          // Code postal
+  postalCode   String?         // Code postal, déduit de l'adresse quand il n'est pas envoyé
   address      String?         // Adresse complète (optionnel)
 
   // Étape 2: Surface et caractéristiques
@@ -915,9 +942,11 @@ model Evaluation {
 
   // Étape 4: Coordonnées du demandeur
   situation EvaluationSituation @default(RENSEIGNEMENT)
-  firstName String
+  // `firstName` est vide quand le formulaire ne demande qu'un seul nom : il est
+  // alors entier dans `lastName`. E-mail ou téléphone : l'API exige l'un des deux.
+  firstName String?
   lastName  String
-  email     String
+  email     String?
   phone     String?
 
   // Phase C — champs additifs optionnels (contrat API §5.3)
@@ -956,13 +985,16 @@ model Lead {
   profile           LeadProfile?
   financing         LeadFinancing?
   visitAvailability String[]              @default([])
+  propertyAddress   String?               // Adresse du bien à louer ou à vendre du demandeur
 
-  // Coordonnées
-  firstName String
+  // Coordonnées. `firstName` est vide quand le formulaire ne demande qu'un seul
+  // nom : il est alors entier dans `lastName`. E-mail ou téléphone : l'API exige
+  // l'un des deux.
+  firstName String?
   lastName  String
-  email     String
+  email     String?
   phone     String?
-  message   String   @db.Text
+  message   String?  @db.Text
 
   // Consentement
   rgpd Boolean @default(false)

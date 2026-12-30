@@ -29,6 +29,8 @@ const SUBJECT_LABELS: Record<string, string> = {
   BIEN_RENT: "Un bien en location",
   ESTIMATION: "Une estimation",
   APPOINTMENT: "Un rendez-vous",
+  MISE_EN_LOCATION: "La mise en location d’un bien",
+  RECHERCHE: "Une recherche de bien",
   OTHER: "Une question",
 }
 
@@ -47,6 +49,7 @@ export function contactConfirmationEmail(lead: LeadForEmail, agency: AgencyInfo)
   const rows: Row[] = [
     { label: "Objet", value: SUBJECT_LABELS[lead.subject] ?? SUBJECT_LABELS.OTHER },
     { label: "Référence du bien", value: reference },
+    { label: "Adresse du bien", value: text(lead.propertyAddress) },
   ]
 
   // « Nous joindre » : téléphone et, si le cabinet a une adresse e-mail (`replyTo`

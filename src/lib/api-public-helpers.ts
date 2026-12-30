@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@prisma/client"
+import type { Prisma, PrismaClient, PropertyStatus } from "@prisma/client"
 
 /**
  * Filtre de base pour les propriétés visibles publiquement
@@ -12,6 +12,52 @@ export const getPublicPropertiesWhere = (): Prisma.PropertyWhereInput => {
     },
   }
 }
+
+/** Un bien vendu ou loué garde sa fiche, avec son statut, hors des listes. */
+export const PUBLIC_DETAIL_STATUSES: readonly PropertyStatus[] = [
+  "DISPONIBLE",
+  "SOUS_OFFRE",
+  "SOUS_COMPROMIS",
+  "VENDU",
+  "LOUE",
+]
+
+/** Vrai si la fiche du bien peut être montrée au public. */
+export function isPubliclyVisible(property: {
+  isPublished: boolean
+  status: PropertyStatus
+}): boolean {
+  return property.isPublished && PUBLIC_DETAIL_STATUSES.includes(property.status)
+}
+
+/** Champs du bien réservés à l'admin. */
+const INTERNAL_PROPERTY_FIELDS = [
+  "internalNotes",
+  "userId",
+  "user",
+  "viewCount",
+  "contactCount",
+  "favoriteCount",
+] as const
+
+/**
+ * Seuls champs de localisation envoyés au public. Liste fermée : l'adresse, le
+ * complément, le cadastre et les coordonnées GPS n'y sont pas, et un champ
+ * ajouté au schéma n'est jamais exposé par défaut.
+ */
+const PUBLIC_LOCATION_FIELDS = [
+  "city",
+  "postalCode",
+  "department",
+  "region",
+  "neighborhood",
+] as const
+
+/**
+ * Documents téléchargeables. Liste fermée : les diagnostics et les pièces de
+ * copropriété portent l'adresse exacte du bien.
+ */
+export const PUBLIC_DOCUMENT_TYPES = ["PLAN", "LABEL_PDF"] as const
 
 /**
  * Types de documents qui sont en réalité les étiquettes énergie générées.
@@ -62,7 +108,8 @@ export const getPublicPropertiesIncludeList = (): Prisma.PropertyInclude => {
     energy: true,
     copro: true,
     images: {
-      orderBy: { order: "asc" as const },
+      // La photo principale d'abord : sinon elle peut manquer parmi les cinq.
+      orderBy: [{ isMain: "desc" as const }, { order: "asc" as const }],
       take: 5,
     },
     documents: energyLabelDocumentsInclude(),
@@ -117,21 +164,37 @@ function extractEnergyLabelUrls(documents: MappablePropertyDocument[]) {
 /**
  * Projette un bien Prisma vers sa représentation publique.
  *
- * Trois responsabilités :
- * 1. retirer les données internes (`internalNotes`, `userId`, `user`) ;
- * 2. remonter les étiquettes énergie à plat dans `energy.dpeImageUrl` /
+ * Quatre responsabilités :
+ * 1. retirer les données internes (notes, propriétaire de la fiche, compteurs) ;
+ * 2. retirer ce qui situe le bien précisément (adresse, cadastre, GPS, numéro
+ *    de lot) : le public voit la ville et le quartier ;
+ * 3. remonter les étiquettes énergie à plat dans `energy.dpeImageUrl` /
  *    `energy.gesImageUrl`, pour que la vitrine n'ait pas à fouiller les
  *    documents ;
- * 3. ne laisser dans `documents` que les vrais documents à télécharger
- *    (diagnostics, plans), sans leurs champs internes (`propertyId`, `size`,
+ * 4. ne laisser dans `documents` que les documents publics (plan, affiche
+ *    vitrine), sans leurs champs internes (`propertyId`, `size`,
  *    `mimeType`).
  */
 export function mapPropertyForPublic<T extends Record<string, unknown>>(property: T): T {
   const mapped = { ...property } as Record<string, unknown>
 
-  delete mapped.internalNotes
-  delete mapped.userId
-  delete mapped.user
+  for (const field of INTERNAL_PROPERTY_FIELDS) delete mapped[field]
+
+  if (mapped.location && typeof mapped.location === "object") {
+    const location = mapped.location as Record<string, unknown>
+    mapped.location = Object.fromEntries(
+      PUBLIC_LOCATION_FIELDS.filter((field) => field in location).map((field) => [
+        field,
+        location[field],
+      ]),
+    )
+  }
+
+  if (mapped.copro && typeof mapped.copro === "object") {
+    const copro = { ...(mapped.copro as Record<string, unknown>) }
+    delete copro.lotNumber
+    mapped.copro = copro
+  }
 
   const hasDocuments = Array.isArray(mapped.documents)
   const documents = hasDocuments ? (mapped.documents as MappablePropertyDocument[]) : []
@@ -141,7 +204,7 @@ export function mapPropertyForPublic<T extends Record<string, unknown>>(property
     // On ne recopie que les champs publics : `propertyId`, `size` et
     // `mimeType` restaient exposés jusqu'ici.
     const publicDocuments: PublicDocument[] = documents
-      .filter((d) => !(ENERGY_LABEL_DOCUMENT_TYPES as readonly string[]).includes(d.type))
+      .filter((d) => (PUBLIC_DOCUMENT_TYPES as readonly string[]).includes(d.type))
       .map((d) => ({
         ...(d.id !== undefined ? { id: d.id } : {}),
         url: d.url,
