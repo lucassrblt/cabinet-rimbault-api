@@ -58,7 +58,7 @@ Tous protégés par header `X-API-Key` (sauf `/api/health`).
 | Méthode | Path | Rôle |
 |---|---|---|
 | GET | `/api/health` | Healthcheck (db ping). Public. |
-| GET | `/api/public/properties` | Recherche paginée (36 query params). |
+| GET | `/api/public/properties` | Recherche paginée (36 query params). `?full=true` : biens complets, sans cache ni vue ajoutée, pour le site. |
 | GET | `/api/public/properties/sale` | Biens en vente. |
 | GET | `/api/public/properties/rent` | Biens en location. |
 | GET | `/api/public/properties/recent` | Biens récents (limit param). |

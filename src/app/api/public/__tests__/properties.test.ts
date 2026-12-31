@@ -78,6 +78,7 @@ beforeEach(() => {
 
 const ROUTES: [string, () => Promise<Response>][] = [
   ["recherche", () => search(request("/api/public/properties"))],
+  ["recherche complète", () => search(request("/api/public/properties?full=true"))],
   ["ventes", () => sale(request("/api/public/properties/sale"))],
   ["locations", () => rent(request("/api/public/properties/rent"))],
   ["récents", () => recent(request("/api/public/properties/recent"))],
@@ -118,6 +119,26 @@ describe("réponses publiques", () => {
   })
 })
 
+describe("biens complets (?full=true)", () => {
+  it("toutes les photos et les pièces, sans cache et sans vue ajoutée", async () => {
+    const response = await search(request("/api/public/properties?full=true&status=VENDU"))
+    expect(response.headers.get("Cache-Control")).toBe("no-store")
+    expect((await response.json()).full).toBe(true)
+    const [query] = findMany.mock.calls[0]
+    expect(query.where).toMatchObject({ isPublished: true, status: "VENDU" })
+    expect(query.include.images.take).toBeUndefined()
+    expect(query.include.rooms_details).toEqual({ orderBy: { order: "asc" } })
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it("sans ce réglage, la liste ne change pas", async () => {
+    const response = await search(request("/api/public/properties"))
+    expect(response.headers.get("Cache-Control")).toContain("s-maxage=60")
+    expect(await response.json()).not.toHaveProperty("full")
+    expect(findMany.mock.calls[0][0].include.images.take).toBe(5)
+  })
+})
+
 describe("biens vendus ou loués", () => {
   it.each(["VENDU", "LOUE"])("%s : fiche visible avec son statut", async (status) => {
     findUnique.mockResolvedValue(property({ status }))
@@ -138,10 +159,10 @@ describe("biens vendus ou loués", () => {
 
   it.each([
     ROUTES[0],
-    ROUTES[1],
     ROUTES[2],
     ROUTES[3],
-    ROUTES[5],
+    ROUTES[4],
+    ROUTES[6],
   ])("%s : la liste ne demande que des biens disponibles", async (_name, call) => {
     findUnique.mockResolvedValue(property({ status: "VENDU" }))
     await call()
