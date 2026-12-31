@@ -42,6 +42,19 @@ model AgencySettings {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// MISE À JOUR DU SITE
+// Une seule ligne. Le site lit les annonces à sa fabrication : `changedAt` dit
+// s'il reste des modifications à y montrer, `requestedAt` évite deux
+// fabrications à la fois.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model SitePublication {
+  id          String    @id @default("default")
+  changedAt   DateTime? // Dernière modification d'un bien visible sur le site
+  requestedAt DateTime? // Dernière demande de mise à jour
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // ÉNUMÉRATIONS
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -448,7 +461,7 @@ model Property {
   optionLabel      String?            // Option vendue en plus : « Parking »
   optionPrice      Float?
   recentWorks      String?            // Travaux du bien lui-même (ceux de l'immeuble : copro.coprRecentWorks)
-  homeOrder        Int?               // Place à l'accueil : 1, 2 ou 3
+  homeOrder        Int?               // Place à l'accueil, de 1 à 5 (écran « Page d'accueil »)
 
   // Notes internes
   internalNotes String? @db.Text
