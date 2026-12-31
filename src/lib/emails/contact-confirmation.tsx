@@ -5,23 +5,8 @@
 
 import type { AgencyInfo } from "./agency"
 import type { LeadForEmail } from "./contact-agent-notification"
-import { boundSubject, escapeHtml, oneLine, telHref, text } from "./format"
-import {
-  contentTable,
-  heading1,
-  keepEmailWord,
-  link,
-  paragraph,
-  quoteBlock,
-  type RenderedEmail,
-  type Row,
-  renderDocument,
-  rowsTable,
-  section,
-  textRows,
-  textSection,
-  wordmark,
-} from "./layout"
+import { boundSubject, oneLine, telHref, text } from "./format"
+import { type RenderedEmail, renderEmail } from "./layout"
 
 /** Objet du message, tel que le visiteur l'a choisi. */
 const SUBJECT_LABELS: Record<string, string> = {
@@ -46,75 +31,38 @@ export function contactConfirmationEmail(lead: LeadForEmail, agency: AgencyInfo)
   const received = `${thanks} Nous avons bien reçu votre message${reference ? ` au sujet du bien ${reference}` : ""} et nous vous répondrons personnellement.`
   const message = text(lead.message)
 
-  const rows: Row[] = [
-    { label: "Objet", value: SUBJECT_LABELS[lead.subject] ?? SUBJECT_LABELS.OTHER },
-    { label: "Référence du bien", value: reference },
-    { label: "Adresse du bien", value: text(lead.propertyAddress) },
-  ]
-
   // « Nous joindre » : téléphone et, si le cabinet a une adresse e-mail (`replyTo`
-  // de l'accusé), invitation à répondre. Ni l'un ni l'autre : pas de section.
+  // de l'accusé), invitation à répondre. Ni l'un ni l'autre : pas de rubrique.
   const phoneHref = telHref(agency.phone)
-  const replyHint = agency.email ? " ou répondez à cet e-mail" : ""
-  const reachHtml =
+  const reach =
     agency.phone && phoneHref
-      ? `Pour nous joindre directement : ${link(phoneHref, agency.phone)}${replyHint}.`
+      ? {
+          text: `Pour nous joindre directement : ${agency.phone}${agency.email ? " ou répondez à cet e-mail" : ""}.`,
+          link: { text: agency.phone, href: phoneHref },
+        }
       : agency.email
-        ? "Pour nous écrire, répondez simplement à cet e-mail."
-        : null
-  const reachText =
-    agency.phone && phoneHref
-      ? `Pour nous joindre directement : ${agency.phone}${replyHint}.`
-      : agency.email
-        ? "Pour nous écrire, répondez simplement à cet e-mail."
+        ? { text: "Pour nous écrire, répondez simplement à cet e-mail." }
         : null
 
-  const rights = `Vos informations servent uniquement à vous répondre. Vous pouvez en demander la rectification ou la suppression à tout moment${agency.email ? ` en écrivant à ${agency.email}` : ""}.`
-
-  const html = renderDocument({
-    title: subject,
-    header: wordmark(agency.name, null),
-    content: contentTable(
-      [heading1("Votre message est bien arrivé."), paragraph(escapeHtml(received))].join("\n"),
-      [
-        section(
-          "Votre message",
-          [
-            rowsTable(rows),
-            message
-              ? `<div style="height:16px;line-height:16px;font-size:0">&nbsp;</div>${quoteBlock(message)}`
-              : "",
-          ].join("\n"),
-        ),
-        reachHtml
-          ? section(
-              "Nous joindre",
-              [paragraph(keepEmailWord(reachHtml)), paragraph(escapeHtml(agency.name))].join("\n"),
-            )
-          : "",
-      ].filter(Boolean),
-    ),
+  return renderEmail({
+    subject,
+    title: "Votre message est bien arrivé.",
+    intro: received,
+    sections: [
+      {
+        title: "Votre message",
+        rows: [
+          { label: "Objet", value: SUBJECT_LABELS[lead.subject] ?? SUBJECT_LABELS.OTHER },
+          { label: "Référence du bien", value: reference },
+          { label: "Adresse du bien", value: text(lead.propertyAddress) },
+        ],
+        paragraphs: message ? [{ text: message }] : [],
+      },
+      { title: "Nous joindre", paragraphs: reach ? [reach] : [] },
+    ],
     footer: [
-      escapeHtml(rights),
-      agency.address ? escapeHtml(`${agency.name}, ${agency.address}`) : "",
-    ]
-      .filter(Boolean)
-      .join("<br /><br />"),
+      agency.address ? `${agency.name}, ${agency.address}` : agency.name,
+      `Vos informations servent uniquement à vous répondre. Vous pouvez en demander la rectification ou la suppression à tout moment${agency.email ? ` en écrivant à ${agency.email}` : ""}.`,
+    ],
   })
-
-  const textBody = [
-    "Votre message est bien arrivé.",
-    received,
-    "",
-    textSection("Votre message", [textRows(rows), "", message ?? ""].join("\n")),
-    "",
-    ...(reachText ? [textSection("Nous joindre", `${reachText}\n${agency.name}`), ""] : []),
-    "-- ",
-    rights,
-    agency.address ? `${agency.name}, ${agency.address}` : null,
-  ]
-    .filter((line) => line !== null)
-    .join("\n")
-
-  return { subject, html, text: textBody }
 }

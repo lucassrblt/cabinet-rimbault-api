@@ -105,6 +105,7 @@ export function intentLabel(intent: unknown): string {
 const PROPERTY_TYPE_LABELS: Record<string, string> = {
   APPARTEMENT: "Appartement",
   MAISON: "Maison",
+  LOCAL_COMMERCIAL: "Local commercial",
 }
 
 /** « APPARTEMENT » → « Appartement » ; une autre valeur est recopiée avec une majuscule initiale. */
