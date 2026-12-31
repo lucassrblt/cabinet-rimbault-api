@@ -1,17 +1,16 @@
 /**
- * Notification à l'agent : nouvelle demande d'estimation reçue par le tunnel
- * de la vitrine (doc 04 §3.7, brief A34).
+ * Notification à l'agent : nouvelle demande d'estimation reçue par la vitrine
+ * (doc 04 §3.7, brief A34). Texte simple : seules les informations données par
+ * la personne sont affichées.
  *
- * La première ligne (titre et première ligne du texte) dit l'objet en clair,
- * « Estimation du prix de vente » ou « Estimation du loyer » : l'admin
- * n'affiche pas `intent`, l'e-mail est le seul endroit où l'agent le lit.
+ * La première ligne dit l'objet en clair, « Estimation du prix de vente » ou
+ * « Estimation du loyer » : l'admin n'affiche pas `intent`, l'e-mail est le
+ * seul endroit où l'agent le lit.
  */
 
-import { replyInstruction } from "@/lib/public-forms/person"
 import { adminBaseUrl } from "./agency"
 import {
   conditionLabel,
-  escapeHtml,
   formatPlainCount,
   formatReceivedAt,
   formatRooms,
@@ -23,20 +22,7 @@ import {
   telHref,
   text,
 } from "./format"
-import {
-  contentTable,
-  heading1,
-  link,
-  paragraph,
-  quoteBlock,
-  type RenderedEmail,
-  type Row,
-  renderDocument,
-  rowsTable,
-  section,
-  textRows,
-  textSection,
-} from "./layout"
+import { type RenderedEmail, renderEmail } from "./layout"
 
 /** Demande telle qu'enregistrée en base (sous-ensemble du modèle `Evaluation`). */
 export interface EvaluationForEmail {
@@ -69,10 +55,7 @@ export interface EvaluationForEmail {
   referer?: string | null
 }
 
-/** Champ facultatif laissé vide : valeur neutre et invariable (aucun accord). */
-const NOT_GIVEN = "Pas de réponse"
-
-function exteriors(e: EvaluationForEmail): string {
+function exteriors(e: EvaluationForEmail): string | null {
   const items = [
     e.hasBalcony && "balcon",
     e.hasTerrace && "terrasse",
@@ -80,7 +63,7 @@ function exteriors(e: EvaluationForEmail): string {
     e.hasGarage && "garage ou parking",
     e.hasPool && "piscine",
   ].filter((v): v is string => typeof v === "string")
-  if (items.length === 0) return "Aucun"
+  if (items.length === 0) return null
   const list = items.join(", ")
   // Seul le premier élément prend la majuscule : « Balcon, garage ou parking ».
   return list.charAt(0).toUpperCase() + list.slice(1)
@@ -118,104 +101,55 @@ export function evaluationAgentNotificationEmail(
   e: EvaluationForEmail,
   options: { adminUrl?: string } = {},
 ): RenderedEmail {
-  const title = intentLabel(e.intent)
-  const name = fullName(e.firstName, e.lastName)
-  const receivedAt = formatReceivedAt(e.createdAt)
   const phone = text(e.phone)
-  const phoneHref = telHref(phone)
   const email = text(e.email)
   const message = text(e.message)
+  const address = text(e.address)
+  const postalCode = text(e.postalCode)
   const adminLink = `${options.adminUrl ?? adminBaseUrl()}/estimations/${encodeURIComponent(e.id)}`
-  const isHouse = text(e.propertyType)?.toUpperCase() === "MAISON"
 
-  const contactRows: Row[] = [
-    { label: "Nom", value: name || NOT_GIVEN },
-    {
-      label: "Téléphone",
-      value: phone ?? NOT_GIVEN,
-      html: phone && phoneHref ? link(phoneHref, phone) : undefined,
-    },
-    {
-      label: "E-mail",
-      value: email ?? NOT_GIVEN,
-      html: email ? link(`mailto:${email}`, email) : undefined,
-    },
-    { label: "Préférence de recontact", value: contactPreference(message) },
-  ]
-
-  const propertyRows: Row[] = [
-    { label: "Objet", value: title },
-    // Échéance du projet de vente, libellé lisible envoyé par la vitrine.
-    { label: "Échéance du projet", value: text(e.timeframe) ?? NOT_GIVEN },
-    { label: "Type de bien", value: propertyTypeLabel(e.propertyType) ?? NOT_GIVEN },
-    { label: "Adresse", value: text(e.address) ?? NOT_GIVEN },
-    { label: "Code postal", value: text(e.postalCode) ?? NOT_GIVEN },
-    { label: "Surface habitable", value: formatSurface(e.surface) ?? NOT_GIVEN },
-    { label: "Pièces", value: formatRooms(e.rooms) ?? NOT_GIVEN },
-    { label: "Chambres", value: formatPlainCount(e.bedrooms) ?? NOT_GIVEN },
-    { label: "Salles de bains ou d’eau", value: formatPlainCount(e.bathrooms) ?? NOT_GIVEN },
-    {
-      label: "Niveaux",
-      value: formatPlainCount(e.levels) ?? (isHouse ? NOT_GIVEN : null),
-    },
-    { label: "Extérieurs et annexes", value: exteriors(e) },
-    { label: "État général", value: conditionLabel(e.condition) ?? NOT_GIVEN },
-    { label: "Époque de construction", value: text(e.constructionYear) ?? NOT_GIVEN },
-    { label: "Travaux récents", value: text(e.renovations) ?? NOT_GIVEN },
-  ]
-
-  const followRows: Row[] = [
-    {
-      label: "Consentement RGPD",
-      // Sans case à cocher, la ligne est masquée : ce n'est pas un refus.
-      value: e.rgpd === true ? `Oui, donné ${receivedAt}` : null,
-    },
-    { label: "Page d’entrée", value: text(e.referer) },
-    {
-      label: "Admin",
-      value: adminLink,
-      html: link(adminLink, "Ouvrir la demande dans l’admin"),
-    },
-  ]
-
-  const replyLine = replyInstruction(name, email, phone, "la personne")
-
-  const intro = [
-    heading1(title),
-    paragraph(escapeHtml(`Nouvelle demande reçue ${receivedAt} sur le site du cabinet.`)),
-    paragraph(escapeHtml(replyLine), { muted: true, size: 15 }),
-  ].join("\n")
-
-  const html = renderDocument({
-    title,
-    content: contentTable(intro, [
-      section("Coordonnées", rowsTable(contactRows)),
-      section("Le bien", rowsTable(propertyRows)),
-      section(
-        "Précisions et message",
-        message
-          ? quoteBlock(message)
-          : paragraph("Aucune précision ni message.", { muted: true, size: 15 }),
-      ),
-      section("Suivi", rowsTable(followRows)),
-    ]),
-    footer:
-      "Notification automatique envoyée par le site du Cabinet Rimbault à chaque demande d’estimation. La demande est aussi enregistrée dans l’admin.",
+  return renderEmail({
+    subject: evaluationAgentSubject(e),
+    title: intentLabel(e.intent),
+    intro: `Reçue ${formatReceivedAt(e.createdAt)} sur le site.`,
+    sections: [
+      {
+        title: "Contact",
+        rows: [
+          { label: "Nom", value: fullName(e.firstName, e.lastName) },
+          { label: "Téléphone", value: phone, href: telHref(phone) },
+          { label: "E-mail", value: email, href: email && `mailto:${email}` },
+          { label: "Préférence de recontact", value: contactPreference(message) },
+        ],
+      },
+      {
+        title: "Bien à estimer",
+        rows: [
+          { label: "Type de bien", value: propertyTypeLabel(e.propertyType) },
+          { label: "Adresse", value: address },
+          // Souvent lu dans l'adresse : inutile de le répéter.
+          {
+            label: "Code postal",
+            value: postalCode && address?.includes(postalCode) ? null : postalCode,
+          },
+          { label: "Surface habitable", value: formatSurface(e.surface) },
+          { label: "Pièces", value: formatRooms(e.rooms) },
+          { label: "Chambres", value: formatPlainCount(e.bedrooms) },
+          { label: "Salles de bains ou d’eau", value: formatPlainCount(e.bathrooms) },
+          { label: "Niveaux", value: formatPlainCount(e.levels) },
+          { label: "Extérieurs et annexes", value: exteriors(e) },
+          { label: "État général", value: conditionLabel(e.condition) },
+          { label: "Époque de construction", value: text(e.constructionYear) },
+          { label: "Travaux récents", value: text(e.renovations) },
+          // Échéance du projet de vente, libellé lisible envoyé par la vitrine.
+          { label: "Échéance du projet", value: text(e.timeframe) },
+        ],
+      },
+      { title: "Message", paragraphs: [{ text: message ?? "Aucun message." }] },
+      {
+        title: "Voir la demande dans l’admin",
+        paragraphs: [{ text: adminLink, link: { text: adminLink, href: adminLink } }],
+      },
+    ],
   })
-
-  const textBody = [
-    title,
-    `Nouvelle demande reçue ${receivedAt} sur le site du cabinet.`,
-    replyLine,
-    "",
-    textSection("Coordonnées", textRows(contactRows)),
-    "",
-    textSection("Le bien", textRows(propertyRows)),
-    "",
-    textSection("Précisions et message", message ?? "Aucune précision ni message."),
-    "",
-    textSection("Suivi", textRows(followRows)),
-  ].join("\n")
-
-  return { subject: evaluationAgentSubject(e), html, text: textBody }
 }

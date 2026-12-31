@@ -80,9 +80,7 @@ describe("POST /api/public/contact", () => {
       "Téléphone : 06 98 76 54 32",
       `E-mail : ${REQUESTER}`,
       "Référence du bien : 10.131",
-      "Page du formulaire : /biens/10.131",
-      "Page d’entrée : /biens",
-      "Admin : https://admin.example.test/leads/cm_lead_1",
+      "https://admin.example.test/leads/cm_lead_1",
     ]) {
       expect(plain(agent.text)).toContain(plain(line))
     }
@@ -110,7 +108,7 @@ describe("POST /api/public/contact", () => {
     for (const message of sent) expectCleanEmail(message)
     const agent = agentMessage(sent, REQUESTER)
     expect(agent.subject).toBe("Message envoyé depuis le site, Paul Martin")
-    expect(plain(agent.text)).toContain("Téléphone : Pas de réponse")
+    expect(agent.text).not.toContain("Téléphone")
     expect(agent.text).not.toContain("Référence du bien")
   })
 
@@ -195,8 +193,8 @@ describe("POST /api/public/contact", () => {
     expect(sent[0]).not.toHaveProperty("replyTo")
     expect(sent[0].subject).toBe("Demande de mise en location, Paul Martin")
     expect(plain(sent[0].text)).toContain("Adresse du bien : 3 rue Fictive, Asnières")
-    expect(sent[0].text).toContain("Pas d’e-mail : rappelez Paul Martin au 06 98 76 54 32.")
-    expect(sent[0].text).not.toContain("répondez simplement")
+    expect(plain(sent[0].text)).toContain("Téléphone : 06 98 76 54 32")
+    expect(sent[0].text).not.toContain("E-mail")
     expectCleanEmail(sent[0])
   })
 

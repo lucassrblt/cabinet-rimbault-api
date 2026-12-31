@@ -63,19 +63,6 @@ export function parsePerson(
   return { ok: true, person: { firstName, lastName, email, phone } }
 }
 
-/** Phrase de la notification : comment répondre à la personne. */
-export function replyInstruction(
-  name: string,
-  email: string | null,
-  phone: string | null,
-  fallback: string,
-): string {
-  if (email !== null) {
-    return `Pour écrire à ${name || fallback}, répondez simplement à cet e-mail.`
-  }
-  return `Pas d’e-mail : rappelez ${name || fallback}${phone ? ` au ${phone}` : ""}.`
-}
-
 /**
  * Champ piège `website`, invisible sur le site : seul un robot le remplit. La
  * demande est ignorée avec une réponse de succès, pour ne pas l'avertir.

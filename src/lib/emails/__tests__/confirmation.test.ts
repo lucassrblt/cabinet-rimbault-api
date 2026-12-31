@@ -31,7 +31,7 @@ describe("accusé de contact, section « Nous joindre »", () => {
   it("avec téléphone et e-mail : téléphone puis « ou répondez à cet e-mail »", () => {
     const mail = contactConfirmationEmail(lead, agencyInfo(SETTINGS))
     expect(mail.text).toContain(
-      "Nous joindre\n------------\nPour nous joindre directement : 01 73 64 56 10 ou répondez à cet e-mail.\nCabinet Rimbault",
+      "Nous joindre\n------------\nPour nous joindre directement : 01 73 64 56 10 ou répondez à cet e-mail.",
     )
     expect(mail.html).toContain('href="tel:0173645610"')
   })
@@ -39,7 +39,7 @@ describe("accusé de contact, section « Nous joindre »", () => {
   it("sans téléphone, avec e-mail : invitation à répondre", () => {
     const mail = contactConfirmationEmail(lead, agencyInfo({ ...SETTINGS, phone: null }))
     expect(mail.text).toContain(
-      "Nous joindre\n------------\nPour nous écrire, répondez simplement à cet e-mail.\nCabinet Rimbault",
+      "Nous joindre\n------------\nPour nous écrire, répondez simplement à cet e-mail.",
     )
   })
 

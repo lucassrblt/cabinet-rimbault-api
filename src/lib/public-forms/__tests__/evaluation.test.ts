@@ -148,7 +148,6 @@ describe("POST /api/public/evaluation", () => {
       "Téléphone : 06 12 34 56 78",
       `E-mail : ${REQUESTER}`,
       "Préférence de recontact : Par téléphone, en fin de journée",
-      "Objet : Estimation du prix de vente",
       "Échéance du projet : Dans les trois mois",
       "Type de bien : Appartement",
       "Adresse : 12 rue de la Station, Asnières-sur-Seine",
@@ -161,9 +160,7 @@ describe("POST /api/public/evaluation", () => {
       "État général : Bon état",
       "Époque de construction : 1949-1974",
       "Travaux récents : Cuisine refaite en 2022",
-      `Consentement RGPD : Oui, donné le 30/10/2026 à 14${NBSP}h${NBSP}12`,
-      "Page d’entrée : /vendre",
-      "Admin : https://admin.example.test/estimations/cm_eval_1",
+      "https://admin.example.test/estimations/cm_eval_1",
     ]) {
       expect(plain(text)).toContain(plain(line))
     }
@@ -201,13 +198,12 @@ describe("POST /api/public/evaluation", () => {
 
     const agent = agentMessage(sent, REQUESTER)
     expect(agent.subject).toBe("Demande d’estimation, maison, 92600, Marie Durand")
-    expect(plain(agent.text)).toContain("Téléphone : Pas de réponse")
-    expect(plain(agent.text)).toContain("Surface habitable : Pas de réponse")
-    expect(plain(agent.text)).toContain("Niveaux : Pas de réponse")
-    expect(plain(agent.text)).toContain("Extérieurs et annexes : Aucun")
-    expect(agent.text).toContain("Aucune précision ni message.")
+    // Seules les informations données sont affichées.
+    for (const absent of ["Téléphone", "Surface", "Niveaux", "Extérieurs"]) {
+      expect(agent.text).not.toContain(absent)
+    }
+    expect(agent.text).toContain("Aucun message.")
     expect(agent.text).not.toContain("Préférence de recontact")
-    expect(agent.text).not.toContain("Page d’entrée")
     expect(agent.html).not.toContain("tel:")
   })
 
@@ -405,7 +401,7 @@ describe("POST /api/public/evaluation", () => {
     const { transport, sent } = fakeTransport()
     const result = await handleEvaluation(
       {
-        propertyType: "commerce",
+        propertyType: "LOCAL_COMMERCIAL",
         address: "10000 rue Fictive, 92600 Asnières",
         name: "Marie Durand",
         phone: "06 12 34 56 78",
@@ -423,7 +419,10 @@ describe("POST /api/public/evaluation", () => {
     })
     expect(sent).toHaveLength(1)
     expect(sent[0]).not.toHaveProperty("replyTo")
-    expect(sent[0].text).toContain("rappelez Marie Durand au 06 12 34 56 78")
+    expect(sent[0].text).toContain("06 12 34 56 78")
+    expect(plain(sent[0].text)).toContain("Type de bien : Local commercial")
+    // Le code postal est déjà dans l'adresse.
+    expect(sent[0].text).not.toContain("Code postal")
     expectCleanEmail(sent[0])
   })
 
