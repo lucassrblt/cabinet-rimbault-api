@@ -42,19 +42,6 @@ model AgencySettings {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// MISE À JOUR DU SITE
-// Une seule ligne. Le site lit les annonces à sa fabrication : `changedAt` dit
-// s'il reste des modifications à y montrer, `requestedAt` évite deux
-// fabrications à la fois.
-// ═══════════════════════════════════════════════════════════════════════════════
-
-model SitePublication {
-  id          String    @id @default("default")
-  changedAt   DateTime? // Dernière modification d'un bien visible sur le site
-  requestedAt DateTime? // Dernière demande de mise à jour
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
 // ÉNUMÉRATIONS
 // ═══════════════════════════════════════════════════════════════════════════════
 

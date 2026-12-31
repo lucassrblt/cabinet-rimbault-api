@@ -8,8 +8,9 @@ import {
 } from "@prisma/client"
 import { type NextRequest, NextResponse } from "next/server"
 import { withPublicApiAuth } from "@/lib/api-public-auth"
-import { LISTING_CACHE, withCache } from "@/lib/api-public-cache"
+import { FULL_CACHE, LISTING_CACHE, withCache } from "@/lib/api-public-cache"
 import {
+  getPublicPropertiesInclude,
   getPublicPropertiesIncludeList,
   getPublicPropertiesWhere,
   mapPropertiesForPublic,
@@ -34,6 +35,8 @@ import { prisma } from "@/lib/prisma"
 // - ?condition=NEUF : état général (enum PropertyCondition)
 // - ?status=DISPONIBLE (multi) : override explicite du filtre de visibilité par défaut
 //   (accepte DISPONIBLE, SOUS_OFFRE, SOUS_COMPROMIS, VENDU, LOUE ; refuse ARCHIVE et BROUILLON)
+// - ?full=true : biens complets (toutes les photos et les pièces), jamais mis en cache.
+//   Le site les lit ainsi en un appel, sans ajouter de vue comme le ferait chaque fiche.
 // - ?sortBy=date : date, price_asc, price_desc, rent_asc, rent_desc, surface_asc, surface_desc
 // - ?limit=20 : limiter le nombre de résultats (par défaut 50, max 100)
 // - ?offset=0 : pagination (par défaut 0)
@@ -106,6 +109,7 @@ export async function GET(request: NextRequest) {
       const conditionRaw = searchParams.get("condition")
       const statusValues = searchParams.getAll("status")
       const transactionTypeRaw = searchParams.get("transactionType")
+      const full = searchParams.get("full") === "true"
 
       // Validation sortBy
       if (!(ALLOWED_SORT_BY as readonly string[]).includes(sortBy)) {
@@ -332,7 +336,9 @@ export async function GET(request: NextRequest) {
           orderBy,
           skip: validOffset,
           take: validLimit,
-          include: getPublicPropertiesIncludeList(),
+          include: full
+            ? { ...getPublicPropertiesInclude(), rooms_details: { orderBy: { order: "asc" } } }
+            : getPublicPropertiesIncludeList(),
         }),
       ])
 
@@ -341,6 +347,7 @@ export async function GET(request: NextRequest) {
       return withCache(
         NextResponse.json({
           success: true,
+          ...(full && { full }),
           count: publicProperties.length,
           total,
           offset: validOffset,
@@ -374,7 +381,7 @@ export async function GET(request: NextRequest) {
           },
           data: publicProperties,
         }),
-        LISTING_CACHE,
+        full ? FULL_CACHE : LISTING_CACHE,
       )
     } catch (error) {
       console.error("Error fetching properties:", error)
