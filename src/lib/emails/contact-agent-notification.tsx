@@ -4,6 +4,7 @@
  * notification d'estimation ; la première ligne dit l'objet en clair.
  */
 
+import { replyInstruction } from "@/lib/public-forms/person"
 import { adminBaseUrl } from "./agency"
 import {
   escapeHtml,
@@ -40,11 +41,12 @@ export interface LeadForEmail {
   profile?: string | null
   financing?: string | null
   visitAvailability?: string[] | null
-  firstName: string
+  propertyAddress?: string | null
+  firstName?: string | null
   lastName: string
-  email: string
+  email?: string | null
   phone?: string | null
-  message: string
+  message?: string | null
   rgpd?: boolean | null
   page?: string | null
   referer?: string | null
@@ -103,6 +105,7 @@ export function contactAgentNotificationEmail(
   const requestRows: Row[] = [
     { label: "Objet", value: title },
     { label: "Référence du bien", value: text(lead.propertyReference) },
+    { label: "Adresse du bien", value: text(lead.propertyAddress) },
     { label: "Profil", value: label(LEAD_PROFILE_LABELS, lead.profile) },
     { label: "Financement", value: label(LEAD_FINANCING_LABELS, lead.financing) },
     {
@@ -114,7 +117,8 @@ export function contactAgentNotificationEmail(
   const followRows: Row[] = [
     {
       label: "Consentement RGPD",
-      value: lead.rgpd === true ? `Oui, donné ${receivedAt}` : "Non",
+      // Sans case à cocher, la ligne est masquée : ce n'est pas un refus.
+      value: lead.rgpd === true ? `Oui, donné ${receivedAt}` : null,
     },
     { label: "Page du formulaire", value: page },
     { label: "Page d’entrée", value: referer && referer !== page ? referer : null },
@@ -125,9 +129,7 @@ export function contactAgentNotificationEmail(
     },
   ]
 
-  const replyLine = name
-    ? `Pour écrire à ${name}, répondez simplement à cet e-mail.`
-    : "Pour écrire à l’expéditeur, répondez simplement à cet e-mail."
+  const replyLine = replyInstruction(name, email, phone, "l’expéditeur")
 
   const intro = [
     heading1(title),

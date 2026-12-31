@@ -4,6 +4,7 @@ import { DETAIL_CACHE, withCache } from "@/lib/api-public-cache"
 import {
   getPublicPropertiesInclude,
   incrementPropertyViewCount,
+  isPubliclyVisible,
   mapPropertyForPublic,
 } from "@/lib/api-public-helpers"
 import { prisma } from "@/lib/prisma"
@@ -21,9 +22,8 @@ export async function GET(
         where: { reference },
         include: {
           ...getPublicPropertiesInclude(),
-          // La vue détail a besoin de TOUS les documents (diagnostics, plans)
-          // pour sa liste de téléchargements ; mapPropertyForPublic en retire
-          // ensuite les étiquettes DPE/GES, remontées dans `energy`.
+          // mapPropertyForPublic ne garde ensuite que les documents publics et
+          // remonte les étiquettes DPE/GES dans `energy`.
           documents: true,
           rooms_details: {
             orderBy: { order: "asc" },
@@ -42,11 +42,9 @@ export async function GET(
         )
       }
 
-      // Vérifier que le bien est publié et disponible
-      if (
-        !property.isPublished ||
-        !["DISPONIBLE", "SOUS_OFFRE", "SOUS_COMPROMIS"].includes(property.status)
-      ) {
+      // Bien retiré, archivé ou en brouillon : introuvable. Vendu ou loué : sa
+      // fiche reste visible, `status` le dit à la vitrine.
+      if (!isPubliclyVisible(property)) {
         return NextResponse.json(
           {
             success: false,

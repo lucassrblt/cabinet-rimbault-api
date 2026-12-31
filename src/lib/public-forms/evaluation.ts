@@ -2,7 +2,7 @@
  * POST /api/public/evaluation : demande d'estimation envoyée par le tunnel de
  * la vitrine (doc 04 §3.4 et §3.7, brief §9 « API », A34).
  *
- * Ordre : validation (400), consentement (422 `RGPD_REQUIRED`), création en
+ * Ordre : validation (400), refus de l'accord (422 `RGPD_REQUIRED`), création en
  * base (prioritaire : si elle échoue, 500 et aucun e-mail), puis deux e-mails
  * attendus, accusé au demandeur et notification à l'agent. Un échec d'e-mail
  * est journalisé et ne fait jamais échouer la requête : la demande est déjà
@@ -25,14 +25,7 @@ import {
   type PublicFormConfig,
   type PublicFormResult,
 } from "./notify"
-
-export const REQUIRED_EVALUATION_FIELDS = [
-  "propertyType",
-  "postalCode",
-  "firstName",
-  "lastName",
-  "email",
-] as const
+import { isTrapped, parsePerson } from "./person"
 
 export const PROPERTY_CONDITIONS: readonly PropertyCondition[] = [
   "NEUF",
@@ -42,11 +35,6 @@ export const PROPERTY_CONDITIONS: readonly PropertyCondition[] = [
   "A_RENOVER",
   "A_RESTAURER",
 ]
-
-/** Limite de la vitrine pour le prénom et le nom (doc 04 §3.3). */
-export const MAX_NAME_LENGTH = 80
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const SITUATIONS: Record<string, "ACHAT" | "VENTE" | "RENSEIGNEMENT"> = {
   achat: "ACHAT",
@@ -78,38 +66,41 @@ function badRequest(error: string): PublicFormResult {
   return { status: 400, body: { success: false, error } }
 }
 
+/** Code postal écrit dans l'adresse (« 12 rue X, 92600 Asnières »), ou `null`. */
+export function postalCodeFromAddress(address: unknown): string | null {
+  // Le dernier : un numéro de rue ne passe jamais après le code postal.
+  return (
+    text(address)
+      ?.match(/\b\d{5}\b/g)
+      ?.at(-1) ?? null
+  )
+}
+
 /** Valide le corps et le projette vers les colonnes du modèle `Evaluation`. */
 export function parseEvaluationBody(
   body: unknown,
 ): { ok: true; data: Prisma.EvaluationCreateInput } | { ok: false; result: PublicFormResult } {
   if (!isPlainObject(body)) return { ok: false, result: badRequest("Corps JSON invalide") }
 
-  for (const field of REQUIRED_EVALUATION_FIELDS) {
-    if (text(body[field]) === null) {
-      return { ok: false, result: badRequest(`Le champ ${field} est requis`) }
-    }
+  const propertyType = text(body.propertyType)
+  if (propertyType === null) {
+    return { ok: false, result: badRequest("Le champ propertyType est requis") }
   }
-  for (const field of ["firstName", "lastName"] as const) {
-    if ((text(body[field]) as string).length > MAX_NAME_LENGTH) {
-      return {
-        ok: false,
-        result: badRequest(`Le champ ${field} est limité à ${MAX_NAME_LENGTH} caractères`),
-      }
-    }
-  }
-  const postalCode = text(body.postalCode) as string
-  if (!/^\d{5}$/.test(postalCode)) {
+  const contact = parsePerson(body)
+  if (!contact.ok) return { ok: false, result: badRequest(contact.error) }
+
+  const postalCode = text(body.postalCode) ?? postalCodeFromAddress(body.address)
+  if (postalCode !== null && !/^\d{5}$/.test(postalCode)) {
     return { ok: false, result: badRequest("Le code postal doit contenir 5 chiffres") }
-  }
-  const email = text(body.email) as string
-  if (!EMAIL_REGEX.test(email)) {
-    return { ok: false, result: badRequest("L'adresse email n'est pas valide") }
   }
   const condition = body.condition ?? null
   if (condition !== null && !PROPERTY_CONDITIONS.includes(condition as PropertyCondition)) {
     return { ok: false, result: badRequest("La valeur de `condition` est invalide") }
   }
-  if (body.rgpd !== true) {
+  // Le site affiche une mention d'information, sans case : `rgpd` peut manquer.
+  // Toute autre valeur que `true` vient d'un formulaire à case : refusée.
+  const rgpd = body.rgpd ?? null
+  if (rgpd !== null && rgpd !== true) {
     return {
       ok: false,
       result: {
@@ -124,7 +115,7 @@ export function parseEvaluationBody(
   return {
     ok: true,
     data: {
-      propertyType: text(body.propertyType) as string,
+      propertyType,
       postalCode,
       address: text(body.address),
       // Colonnes `String?` : « 5+ » et « 59.5 » sont conservés tels quels (A34).
@@ -141,15 +132,12 @@ export function parseEvaluationBody(
       hasBalcony: body.hasBalcony === true,
       hasTerrace: body.hasTerrace === true,
       situation: SITUATIONS[situationKey] ?? "RENSEIGNEMENT",
-      firstName: text(body.firstName) as string,
-      lastName: text(body.lastName) as string,
-      email,
-      phone: text(body.phone),
+      ...contact.person,
       condition: condition as PropertyCondition | null,
       timeframe: text(body.timeframe),
       intent: text(body.intent),
       message: text(body.message),
-      rgpd: true,
+      rgpd,
       source: text(body.source),
       userAgent: text(body.userAgent),
       referer: text(body.referer),
@@ -171,18 +159,21 @@ export async function notifyEvaluation(
     })
 
     const confirmation = evaluationConfirmationEmail(evaluation, agency)
-    const requesterSend = deliver(
-      deps.transport,
-      {
-        from: deps.config.from,
-        to: evaluation.email,
-        subject: confirmation.subject,
-        html: confirmation.html,
-        text: confirmation.text,
-        ...(agency.email ? { replyTo: agency.email } : {}),
-      },
-      `accusé d'estimation au demandeur (évaluation ${evaluation.id})`,
-    )
+    // Sans e-mail, pas d'accusé : l'agent rappelle.
+    const requesterSend: Promise<DeliveryStatus> = evaluation.email
+      ? deliver(
+          deps.transport,
+          {
+            from: deps.config.from,
+            to: evaluation.email,
+            subject: confirmation.subject,
+            html: confirmation.html,
+            text: confirmation.text,
+            ...(agency.email ? { replyTo: agency.email } : {}),
+          },
+          `accusé d'estimation au demandeur (évaluation ${evaluation.id})`,
+        )
+      : Promise.resolve("skipped")
 
     let agentSend: Promise<DeliveryStatus>
     if (recipient === null) {
@@ -199,7 +190,7 @@ export async function notifyEvaluation(
         {
           from: deps.config.from,
           to: recipient,
-          replyTo: evaluation.email,
+          ...(evaluation.email ? { replyTo: evaluation.email } : {}),
           subject: notification.subject,
           html: notification.html,
           text: notification.text,
@@ -224,6 +215,16 @@ export async function handleEvaluation(
   body: unknown,
   deps: EvaluationDeps,
 ): Promise<PublicFormResult> {
+  if (isTrapped(body)) {
+    return {
+      status: 201,
+      body: {
+        success: true,
+        message: "Votre demande d'estimation a été enregistrée avec succès",
+      },
+    }
+  }
+
   const parsed = parseEvaluationBody(body)
   if (!parsed.ok) return parsed.result
 

@@ -5,6 +5,7 @@ import { DETAIL_CACHE, withCache } from "@/lib/api-public-cache"
 import {
   getPublicPropertiesIncludeList,
   getPublicPropertiesWhere,
+  isPubliclyVisible,
   mapPropertiesForPublic,
 } from "@/lib/api-public-helpers"
 import { prisma } from "@/lib/prisma"
@@ -46,10 +47,7 @@ export async function GET(
         return NextResponse.json({ success: false, error: "Bien non trouvé" }, { status: 404 })
       }
 
-      if (
-        !source.isPublished ||
-        !["DISPONIBLE", "SOUS_OFFRE", "SOUS_COMPROMIS"].includes(source.status)
-      ) {
+      if (!isPubliclyVisible(source)) {
         return NextResponse.json({ success: false, error: "Bien non disponible" }, { status: 404 })
       }
 

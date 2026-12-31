@@ -137,6 +137,8 @@ export const LEAD_SUBJECT_LABELS: Record<string, string> = {
   BIEN_RENT: "Demande au sujet d’un bien en location",
   ESTIMATION: "Demande d’estimation",
   APPOINTMENT: "Demande de rendez-vous",
+  MISE_EN_LOCATION: "Demande de mise en location",
+  RECHERCHE: "Recherche d’un bien",
   OTHER: "Message envoyé depuis le site",
 }
 
